@@ -8,6 +8,11 @@ function createReport(overrides: Partial<AnalysisReport> = {}): AnalysisReport {
     lexical: { errors: [] },
     syntax: { status: 'ok', errors: [] },
     security: { findings: [] },
+    tree: null,
+    syntax_valid: true,
+    automaton: { recognizers: [] },
+    summary: { token_count: 0, lexical_error_count: 0, syntax_error_count: 0, security_finding_count: 0 },
+    success: true,
     ...overrides,
   }
 }
@@ -66,7 +71,7 @@ describe('deriveVerdict', () => {
 
   it('returns a valid verdict when there are no lexical or syntax errors', () => {
     const report = createReport({
-      tokens: ['int', 'main'],
+      tokens: [token('KW_INT', 'int'), token('IDENTIFIER', 'main')],
     })
 
     expect(deriveVerdict(report)).toEqual({
@@ -86,7 +91,7 @@ describe('deriveVerdict', () => {
 
   it('keeps valid code valid when security findings exist', () => {
     const report = createReport({
-      tokens: ['int', 'main'],
+      tokens: [token('KW_INT', 'int'), token('IDENTIFIER', 'main')],
       security: {
         findings: [
           diagnostic('suspicious call'),
@@ -106,3 +111,7 @@ describe('deriveVerdict', () => {
     )
   })
 })
+
+function token(kind: string, lexeme: string) {
+  return { kind, lexeme, span: { start: { line: 1, column: 1 }, end: { line: 1, column: 1 + lexeme.length } } }
+}

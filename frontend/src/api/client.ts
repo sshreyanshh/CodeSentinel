@@ -19,7 +19,7 @@ function isAnalysisReport(value: unknown): value is AnalysisReport {
     Array.isArray((lexical as Record<string, unknown>).errors) &&
     typeof syntax === 'object' &&
     syntax !== null &&
-    ['ok', 'errors'].includes(
+    ['ok', 'errors', 'skipped'].includes(
       String((syntax as Record<string, unknown>).status),
     ) &&
     Array.isArray((syntax as Record<string, unknown>).errors) &&
@@ -29,13 +29,14 @@ function isAnalysisReport(value: unknown): value is AnalysisReport {
   )
 }
 
-export async function analyze(code: string): Promise<AnalysisReport> {
+export async function analyze(code: string, signal?: AbortSignal): Promise<AnalysisReport> {
   const response = await fetch(`${API_BASE_URL}/api/analyze`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ code }),
+    signal,
   })
 
   if (!response.ok) {

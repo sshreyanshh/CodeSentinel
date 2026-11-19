@@ -42,6 +42,11 @@ function createReport(): AnalysisReport {
         },
       ],
     },
+    tree: null,
+    syntax_valid: false,
+    automaton: { recognizers: [] },
+    summary: { token_count: 0, lexical_error_count: 1, syntax_error_count: 1, security_finding_count: 1 },
+    success: false,
   }
 }
 

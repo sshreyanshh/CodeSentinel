@@ -12,7 +12,7 @@ import { ThemeToggle } from '../components/ThemeToggle'
 import { VerdictCard } from '../components/VerdictCard'
 import { useTheme } from '../hooks/useTheme'
 import { createMonacoMarkers } from '../lib/markers'
-import type { AnalysisReport } from '../types/api'
+import type { AnalysisReport, ParseNode } from '../types/api'
 
 type ActiveTab = 'errors' | 'tokens' | 'tree' | 'automaton' | 'security'
 
@@ -89,7 +89,7 @@ function getTabData(report: AnalysisReport, tab: ActiveTab): unknown {
     case 'security':
       return report.security.findings
     case 'tree':
-      return report.tree ?? report.parseTree ?? report.syntaxTree ?? null
+      return report.tree ?? null
     case 'automaton':
       return report.automaton ?? report.dfa ?? report.nfa ?? null
   }
@@ -107,6 +107,17 @@ function itemLabel(value: unknown): string {
     return value.message
   }
   return typeof value === 'string' ? value : JSON.stringify(value, null, 2)
+}
+
+function TreeBranch({ node }: { node: ParseNode }) {
+  return <li className="ml-4 border-l border-border pl-3">
+    <div className="inline-flex max-w-full flex-wrap items-center gap-2 rounded border border-border bg-card/70 px-2 py-1 font-mono text-xs">
+      <span className="font-semibold text-primary">{node.name}</span>
+      {node.lexeme !== undefined && <span>{JSON.stringify(node.lexeme)}</span>}
+      {node.span && <span className="text-muted-foreground">{node.span.start.line}:{node.span.start.column}</span>}
+    </div>
+    {node.children.length > 0 && <ul className="mt-1 space-y-1">{node.children.map((child, index) => <TreeBranch key={`${child.name}-${index}`} node={child} />)}</ul>}
+  </li>
 }
 
 function EmptyState({ tab, analyzed }: { tab: ActiveTab; analyzed: boolean }) {
@@ -170,6 +181,7 @@ function EmptyState({ tab, analyzed }: { tab: ActiveTab; analyzed: boolean }) {
 export function AnalyzerPage() {
   const { theme, toggleTheme } = useTheme()
   const splitContainerRef = useRef<HTMLDivElement>(null)
+  const requestController = useRef<AbortController | null>(null)
   const [code, setCode] = useState(initialCode)
   const [report, setReport] = useState<AnalysisReport | null>(null)
   const [isAnalyzing, setIsAnalyzing] = useState(false)
@@ -181,6 +193,8 @@ export function AnalyzerPage() {
   const [requestError, setRequestError] = useState<string | null>(null)
   const [splitPercent, setSplitPercent] = useState(50)
   const [isDraggingSplit, setIsDraggingSplit] = useState(false)
+
+  useEffect(() => () => requestController.current?.abort(), [])
 
   useEffect(() => {
     if (!isDraggingSplit) {
@@ -222,6 +236,8 @@ export function AnalyzerPage() {
   }
 
   const handleCodeChange = (nextCode: string) => {
+    requestController.current?.abort()
+    setIsAnalyzing(false)
     setCode(nextCode)
     if (report) {
       setReport(null)
@@ -231,18 +247,21 @@ export function AnalyzerPage() {
   }
 
   const handleAnalyze = async () => {
+    requestController.current?.abort()
+    const controller = new AbortController()
+    requestController.current = controller
     setIsAnalyzing(true)
     setRequestError(null)
     try {
-      setReport(await analyze(code))
+      setReport(await analyze(code, controller.signal))
       setActiveHighlight(null)
     } catch (error) {
       setReport(null)
-      setRequestError(
-        error instanceof Error ? error.message : 'Analysis request failed.',
-      )
+      if (!controller.signal.aborted) {
+        setRequestError(error instanceof Error ? error.message : 'Analysis request failed.')
+      }
     } finally {
-      setIsAnalyzing(false)
+      if (requestController.current === controller) setIsAnalyzing(false)
     }
   }
 
@@ -376,6 +395,20 @@ export function AnalyzerPage() {
                 </div>
               ) : !report || items.length === 0 ? (
                 <EmptyState tab={activeTab} analyzed={report !== null} />
+              ) : activeTab === 'tree' && report.tree ? (
+                <ul className="space-y-1"><TreeBranch node={report.tree} /></ul>
+              ) : activeTab === 'tokens' ? (
+                <div className="overflow-x-auto rounded-md border border-border">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-muted text-muted-foreground"><tr><th className="p-2">Kind</th><th className="p-2">Lexeme</th><th className="p-2">Position</th></tr></thead>
+                    <tbody>{report.tokens.map((token, index) => {
+                      const record: Record<string, unknown> = isRecord(token) ? token : {}
+                      const span = isRecord(record.span) ? record.span : {}
+                      const position = readPosition(span.start)
+                      return <tr key={`token-${index}`} className="border-t border-border"><td className="p-2 font-mono">{String(record.kind ?? '')}</td><td className="p-2 font-mono">{String(record.lexeme ?? '')}</td><td className="p-2">{position ? `${position.line}:${position.column}` : ''}</td></tr>
+                    })}</tbody>
+                  </table>
+                </div>
               ) : (
                 <ul className="space-y-2">
                   {items.map((item, index) => {
